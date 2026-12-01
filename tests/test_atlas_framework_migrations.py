@@ -76,6 +76,115 @@ def test_split_concept_requires_explicit_selection(retired):
     assert canonical_lookup_id(result) is None
 
 
+def reused_registry():
+    """ATLAS reused active IDs with changed definitions (as in ATLAS 2026.11)."""
+    value = registry()
+    value["frameworks"]["atlas"]["migrations"].extend(
+        [
+            {
+                "from": {
+                    "edition": "2026.09",
+                    "id": "AML.T0051",
+                    "name": "LLM Prompt Manipulation: Context Hijack",
+                    "shortName": "Context Hijack",
+                },
+                "successors": ["AML.T0051", "AML.T0051.000"],
+                "reason": "The former definition combined direct and indirect injection.",
+                "mappingCarryForward": "requires-semantic-review",
+            },
+            {
+                "from": {"edition": "2026.09", "id": "AML.T0043", "name": "Craft Adversarial Inputs"},
+                "successors": ["AML.T0043"],
+                "reason": "The renamed family keeps the same concept.",
+                "mappingCarryForward": "requires-semantic-review",
+            },
+            {
+                # The same identifier may carry one reviewed entry per earlier edition.
+                "from": {"edition": "2026.08", "id": "AML.T0056", "name": "Extract LLM System Prompt"},
+                "successors": ["AML.T0085.003"],
+                "reason": "Select the system-instructions disclosure source.",
+                "mappingCarryForward": "requires-semantic-review",
+            },
+        ]
+    )
+    return value
+
+
+def test_reused_identifier_registry_is_valid():
+    value = reused_registry()
+    assert validate_framework_migration_registry(value) == value
+
+
+@pytest.mark.parametrize("query", ["AML.T0051", "ATLAS 2026.10 AML.T0051", "AML.T0051 LLM Prompt Injection"])
+def test_bare_or_current_reference_to_a_reused_identifier_is_canonical(query):
+    result = resolve(query, reused_registry())
+    assert result["status"] == "canonical"
+    assert result["canonical"]["name"] == "LLM Prompt Injection"
+    assert canonical_lookup_id(result) == "AML.T0051"
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "ATLAS 2026.09 AML.T0051",
+        "AML.T0051 Context Hijack",
+        "AML.T0051 LLM Prompt Manipulation: Context Hijack",
+        "ATLAS 2026.09 AML.T0051 Context Hijack",
+    ],
+)
+def test_old_edition_or_old_name_selects_the_historical_meaning(query):
+    result = resolve(query, reused_registry())
+    assert result["status"] == "ambiguous"
+    assert result["reasonCode"] == "split_concept"
+    assert [item["id"] for item in result["candidates"]] == ["AML.T0051", "AML.T0051.000"]
+    assert result["migratedFrom"]["edition"] == "2026.09"
+    assert result["mappingCarryForward"] == "requires-semantic-review"
+    assert canonical_lookup_id(result) is None
+
+
+def test_reused_identifier_with_one_successor_migrates_to_its_current_concept():
+    result = resolve("AML.T0043 Craft Adversarial Inputs", reused_registry())
+    assert result["status"] == "migrated"
+    assert result["canonical"]["name"] == "Craft Adversarial Data"
+    assert result["migratedFrom"]["name"] == "Craft Adversarial Inputs"
+    assert canonical_lookup_id(result) == "AML.T0043"
+
+
+def test_each_edition_selects_its_own_historical_entry():
+    value = reused_registry()
+    for query in ["ATLAS 2026.08 AML.T0056", "ATLAS 2026.09 AML.T0056"]:
+        result = resolve(query, value)
+        assert result["status"] == "migrated", query
+        assert result["migratedFrom"]["edition"] == query.split()[1]
+
+
+@pytest.mark.parametrize(
+    "query,code",
+    [
+        ("ATLAS 2026.10 AML.T0051 Context Hijack", "id_name_conflict"),
+        ("ATLAS 2026.09 AML.T0051 Wrong name", "id_name_conflict"),
+        ("ATLAS 2026.09 ATLAS 2026.10 AML.T0051", "conflicting_editions"),
+        ("ATLAS 2026.10 AML.T0056", "unknown_identifier"),
+        ("ATLAS 2026.07 AML.T0051", "unsupported_edition"),
+    ],
+)
+def test_reused_identifier_conflicts_never_fall_back(query, code):
+    result = resolve(query, reused_registry())
+    assert result["status"] == "invalid"
+    assert result["reasonCode"] == code
+    assert canonical_lookup_id(result) is None
+
+
+def test_query_routing_honors_historical_meaning_of_a_reused_identifier():
+    from app.tools.defenses_for_threat import _resolve_requested_threat_id
+
+    metadata = {"framework_migrations": reused_registry()}
+    resolution, identifier = _resolve_requested_threat_id("ATLAS 2026.09 AML.T0051", metadata)
+    assert (resolution["reasonCode"], identifier) == ("split_concept", None)
+    resolution, identifier = _resolve_requested_threat_id("AML.T0051", metadata)
+    assert (resolution["status"], identifier) == ("canonical", "AML.T0051")
+
+
 @pytest.mark.parametrize(
     "query,status,code",
     [
@@ -119,7 +228,7 @@ def test_index_without_atlas_catalog_reports_registry_unavailable():
         "duplicate",
         "malformed_id",
         "orphaned_parent",
-        "retired_current",
+        "historical_short_name",
         "successor_absent",
         "duplicate_successor",
         "no_successor",
@@ -147,8 +256,8 @@ def test_registry_drift_rejected(mutation):
         items[0]["id"] = "AML.T00000"
     if mutation == "orphaned_parent":
         catalog["activeItems"] = [item for item in items if item["id"] != "AML.T0000"]
-    if mutation == "retired_current":
-        migrations[0]["from"]["id"] = "AML.T0051"
+    if mutation == "historical_short_name":
+        migrations[0]["from"]["shortName"] = " Padded "
     if mutation == "successor_absent":
         migrations[0]["successors"] = ["AML.T9999"]
     if mutation == "duplicate_successor":
