@@ -49,6 +49,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   open-PR limit; major updates still arrive individually.
 
 ### Fixed
+- Accept Framework releases built on MITRE ATLAS 2026.11, which reuses active
+  identifiers such as `AML.T0018` with changed definitions. Sync previously
+  rejected the whole migration registry, so fresh installs could not build an
+  index. Historical ATLAS references are now unique per (edition, identifier),
+  and lookups follow the Framework resolver: a bare ID means the current
+  concept, while an older edition or the old name selects the reviewed
+  historical meaning. Multiple editions in one lookup are rejected.
 - Restore the runtime and development dependency audits by upgrading Pillow to
   13.0.0, FastEmbed to 0.9.1 (whose Pillow range admits 13.x), the MCP SDK to
   1.30.0, and Black to 26.10.1. FastEmbed 0.9.1 reproduces 0.8.0 embeddings on

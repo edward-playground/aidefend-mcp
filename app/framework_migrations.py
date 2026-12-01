@@ -1366,23 +1366,26 @@ def _validate_atlas_catalog(raw_catalog: Any) -> None:
     migrations = _list(catalog.get("migrations"), path + ".migrations")
     if len(migrations) > 1000:
         raise FrameworkMigrationRegistryError(path + ".migrations exceeds 1000 entries")
-    retired = set()
+    historical = set()
     for migration in migrations:
         migration = _mapping(migration, path + ".migrations entry")
         source = _mapping(migration.get("from"), path + ".migrations.from")
         edition = _text(source.get("edition"), path + ".migrations.from.edition", maximum=32)
         identifier = _text(source.get("id"), path + ".migrations.from.id", maximum=128)
         _text(source.get("name"), path + ".migrations.from.name", maximum=256)
+        if "shortName" in source:
+            _text(source.get("shortName"), path + ".migrations.from.shortName", maximum=256)
         _text(migration.get("reason"), path + ".migrations.reason")
         successors = _list(migration.get("successors"), path + ".migrations.successors")
-        # A retirement names reviewed current successors; it never re-points an
-        # identifier that is still active or carries an old mapping forward.
+        # A historical reference names reviewed current successors for one
+        # earlier edition and never carries an old mapping forward. ATLAS can
+        # reuse a still-active identifier with a changed definition, so the
+        # (edition, identifier) pair, not the bare identifier, must be unique.
         if (
             re.fullmatch(_ATLAS_EDITION_PATTERN, edition) is None
             or edition >= active_edition
             or re.fullmatch(_ATLAS_ID_PATTERN, identifier) is None
-            or identifier in active
-            or identifier in retired
+            or (edition, identifier) in historical
             or not successors
             or any(
                 not isinstance(successor, str) or successor not in active
@@ -1392,9 +1395,9 @@ def _validate_atlas_catalog(raw_catalog: Any) -> None:
             or migration.get("mappingCarryForward") != "requires-semantic-review"
         ):
             raise FrameworkMigrationRegistryError(
-                "ATLAS retirement conflicts with the current catalog"
+                "ATLAS historical reference conflicts with the current catalog"
             )
-        retired.add(identifier)
+        historical.add((edition, identifier))
 
 
 def is_atlas_technique_reference(raw_reference: Any) -> bool:
@@ -1413,11 +1416,14 @@ def is_atlas_technique_reference(raw_reference: Any) -> bool:
 def _resolve_atlas_reference(
     raw_reference: Any, catalog: Mapping[str, Any]
 ) -> Optional[Dict[str, Any]]:
-    """Resolve current IDs and reviewed retired concepts, never old mappings.
+    """Resolve current IDs and reviewed historical concepts, never old mappings.
 
     Mirrors the Framework's ``resolveAtlasReference``: a retired ID with one
     reviewed successor migrates, a split concept requires explicit selection,
-    and conflicting, unknown, or other-edition input never falls back.
+    and conflicting, unknown, or other-edition input never falls back. When
+    ATLAS reuses an active ID with a changed definition, a bare ID means the
+    current concept; an older edition or the old name selects the reviewed
+    historical reference instead.
     """
     value = str(raw_reference or "").strip()
     if not re.search(r"\b(?:ATLAS|AML\.T)", value, re.I) and not re.match(r"T\d", value, re.I):
@@ -1467,21 +1473,34 @@ def _resolve_atlas_reference(
     remainder = re.sub(r"\b(?:MITRE\s+)?ATLAS\b", " ", remainder, flags=re.I)
     remainder = re.sub(r"^[\s:;,()\[\]{}-]+|[\s:;,()\[\]{}-]+$", "", remainder).strip()
     identifier = identifiers[0]
-    migration = next(
-        (item for item in catalog["migrations"] if item["from"]["id"] == identifier), None
-    )
-    if any(
-        edition != active_edition and not (migration and edition == migration["from"]["edition"])
-        for edition in editions
-    ):
+    if len(set(editions)) > 1:
+        return invalid("conflicting_editions", "Submit one ATLAS edition per lookup.")
+    edition = editions[0] if editions else None
+    current = by_id.get(identifier)
+    # Any leftover text is a claimed name and must match the selected concept.
+    supplied_name = _normalize_concept_name(remainder) or None
+
+    def matches_old_name(source: Mapping[str, Any]) -> bool:
+        return supplied_name is not None and any(
+            label and supplied_name == _normalize_concept_name(label)
+            for label in (source.get("name"), source.get("shortName"))
+        )
+
+    historical = [item for item in catalog["migrations"] if item["from"]["id"] == identifier]
+    if edition is not None:
+        migration = next(
+            (item for item in historical if item["from"]["edition"] == edition), None
+        )
+    elif current is None:
+        migration = next(iter(historical), None)
+    else:
+        migration = next((item for item in historical if matches_old_name(item["from"])), None)
+    if edition is not None and edition != active_edition and migration is None:
         return invalid(
             "unsupported_edition",
-            "Current definitions are served; a different edition is not inferred for an active identifier.",
+            "This edition has no reviewed historical reference for the supplied identifier.",
         )
-    current = by_id.get(identifier)
-    # Any leftover text is a claimed name and must match the identifier's concept.
-    supplied_name = _normalize_concept_name(remainder) if remainder else None
-    if current is not None:
+    if current is not None and migration is None:
         if supplied_name is not None and supplied_name != _normalize_concept_name(current["name"]):
             return invalid(
                 "id_name_conflict", "The supplied name does not match this current identifier."
@@ -1494,13 +1513,11 @@ def _resolve_atlas_reference(
         }
     if migration is None:
         return invalid(
-            "unknown_identifier", "This identifier is not active and has no reviewed successor."
+            "unknown_identifier", "This identifier is unavailable in the requested ATLAS edition."
         )
-    if supplied_name is not None and supplied_name != _normalize_concept_name(
-        migration["from"]["name"]
-    ):
+    if supplied_name is not None and not matches_old_name(migration["from"]):
         return invalid(
-            "id_name_conflict", "The supplied name does not match the retired reference."
+            "id_name_conflict", "The supplied name does not match the historical reference."
         )
     retirement = {
         "migratedFrom": dict(migration["from"]),
