@@ -2009,6 +2009,45 @@ async def download_framework_public_data_file(
     return FrameworkPublicDataStageResult(None, status, detail)
 
 
+def _github_api_headers() -> Dict[str, str]:
+    """Build headers for api.github.com, adding GITHUB_TOKEN when configured.
+
+    Only the API lookup is authenticated. raw.githubusercontent.com downloads
+    never receive the token, and httpx does not follow redirects by default, so
+    the credential cannot be forwarded to another host.
+    """
+    headers = {
+        "Accept": "application/vnd.github.v3+json",
+        "User-Agent": "AIDEFEND-MCP-Service/1.0",
+    }
+    configured = settings.GITHUB_TOKEN
+    if configured is not None:
+        credential = configured.get_secret_value().strip()
+        if credential:
+            headers["Authorization"] = f"Bearer {credential}"
+    return headers
+
+
+def _describe_github_api_failure(response: httpx.Response) -> Optional[str]:
+    """Return an actionable hint for GitHub rate-limit and credential errors."""
+    status = response.status_code
+    if status == 401 and settings.GITHUB_TOKEN is not None:
+        return "GITHUB_TOKEN was rejected by GitHub; replace it or unset it."
+    rate_limited = status == 429 or (
+        status == 403 and response.headers.get("x-ratelimit-remaining") == "0"
+    )
+    if not rate_limited:
+        return None
+    reset = response.headers.get("x-ratelimit-reset")
+    reset_hint = f" Limit resets at Unix time {reset}." if reset and reset.isdigit() else ""
+    if settings.GITHUB_TOKEN is None:
+        return (
+            "GitHub API rate limit reached for this IP address. Set GITHUB_TOKEN "
+            "to use an authenticated limit." + reset_hint
+        )
+    return "GitHub API rate limit reached for the configured GITHUB_TOKEN." + reset_hint
+
+
 async def fetch_latest_commit_sha() -> Optional[str]:
     """
     Fetch the latest commit SHA from GitHub repository.
@@ -2039,12 +2078,7 @@ async def fetch_latest_commit_sha() -> Optional[str]:
         validate_github_url(url, settings.github_repo_path)
 
         async with httpx.AsyncClient(timeout=30.0) as client:
-            headers = {
-                "Accept": "application/vnd.github.v3+json",
-                "User-Agent": "AIDEFEND-MCP-Service/1.0",
-            }
-
-            response = await client.get(url, headers=headers)
+            response = await client.get(url, headers=_github_api_headers())
             response.raise_for_status()
 
             data = response.json()
@@ -2062,6 +2096,9 @@ async def fetch_latest_commit_sha() -> Optional[str]:
 
     except httpx.HTTPStatusError as e:
         error_detail = f"GitHub API HTTP error: {e.response.status_code} - {e.response.reason_phrase} (URL: {url})"
+        hint = _describe_github_api_failure(e.response)
+        if hint:
+            error_detail = f"{error_detail}. {hint}"
         logger.error(error_detail)
         return None
     except httpx.RequestError as e:
@@ -5145,7 +5182,7 @@ async def core_sync(force_rebuild: bool = False) -> bool:
                     "Could not fetch latest commit from GitHub\n\n"
                     "Possible causes:\n"
                     "- Network connectivity issues (check internet connection)\n"
-                    "- GitHub API rate limiting (wait a few minutes)\n"
+                    "- GitHub API rate limiting (wait for the reset, or set GITHUB_TOKEN)\n"
                     "- GitHub service unavailable (check https://www.githubstatus.com)\n"
                     "- Repository URL configured incorrectly\n\n"
                     f"Repository: {settings.github_repo_path}\n"
