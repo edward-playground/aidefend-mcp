@@ -59,6 +59,10 @@ jobs:
           npm audit --omit=dev --audit-level=high
 
       - name: Build local knowledge base
+        env:
+          # Hosted runners share egress IPs, so the anonymous 60/hour GitHub
+          # API limit is often already spent. The read-only job token raises it.
+          GITHUB_TOKEN: ${{ github.token }}
         run: python __main__.py --resync
 
       - name: Verify exact framework-to-index manifest
@@ -248,6 +252,8 @@ jobs:
             aidefend-mcp:ci /app/data/container-write-check
 
       - name: Cold-start production Framework data in the final image
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           docker volume create "$AIDEFEND_CI_DATA_VOLUME"
           docker run --rm \
@@ -255,6 +261,7 @@ jobs:
             --env AUTH_MODE=api_key \
             --env AIDEFEND_API_KEY="$AIDEFEND_API_KEY" \
             --env GITHUB_BRANCH="$GITHUB_BRANCH" \
+            --env GITHUB_TOKEN \
             --entrypoint python \
             aidefend-mcp:ci __main__.py --resync
 

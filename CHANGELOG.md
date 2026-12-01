@@ -18,6 +18,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   split concept returns its current candidates without a lookup, and unknown,
   other-edition, conflicting, or mixed references are invalid. Indexes synchronized
   before the catalog existed keep their exact legacy lookup.
+- Accept an optional `GITHUB_TOKEN` for the single `api.github.com` latest-commit
+  lookup. Anonymous lookups share GitHub's 60/hour per-IP limit, which shared CI
+  runners, VPNs, and office networks can exhaust. The token is never sent to raw
+  file downloads. Rate-limit failures now say when the limit resets and suggest
+  the token. CI passes its read-only job token to both cold-start syncs.
 
 ### Changed
 - Raise the minimum supported Python to 3.11. Python 3.10 reached end of life

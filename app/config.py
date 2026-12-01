@@ -9,7 +9,7 @@ import os
 import sys
 from pathlib import Path
 from typing import List, Optional, Literal
-from pydantic import Field, field_validator, model_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Get logger for config warnings
@@ -76,6 +76,15 @@ class Settings(BaseSettings):
     GITHUB_TACTICS_PATH: str = Field(
         default="tactics",
         description="Path to tactics directory in repository"
+    )
+    GITHUB_TOKEN: Optional[SecretStr] = Field(
+        default=None,
+        description=(
+            "Optional GitHub token sent only to api.github.com for the latest-commit "
+            "lookup. Without it the lookup shares GitHub's anonymous limit of 60 "
+            "requests per hour per IP address. No scopes are needed for the public "
+            "framework repository."
+        )
     )
     LOCAL_FRAMEWORK_PATH: Optional[Path] = Field(
         default=None,
