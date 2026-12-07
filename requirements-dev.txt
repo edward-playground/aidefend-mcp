@@ -8,8 +8,8 @@
 pytest==9.1.1
 pytest-asyncio==1.4.0
 pytest-cov==7.1.0
-httpx==0.28.1  # For testing async endpoints
-httpx2==2.12.0  # Starlette 1.x TestClient backend; includes HTTPX2 security fixes
+httpx==0.29.0  # For testing async endpoints
+httpx2==2.17.1  # Starlette 1.x TestClient backend; includes HTTPX2 security fixes
 tokenizers>=0.15,<1.0  # Imported directly by tokenizer contract tests
 
 # Code quality
@@ -31,4 +31,4 @@ ipython==8.39.0
 
 # Release artifact inventory verification (imported directly by
 # scripts/verify_distribution_inventory.py)
-packaging==26.3
+packaging==26.4
