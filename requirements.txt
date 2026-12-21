@@ -4,17 +4,17 @@
 # Last updated: 2026-11-02
 
 # FastAPI and server
-fastapi==0.141.1
-starlette==1.4.1
-uvicorn[standard]==0.52.4
-python-multipart==0.0.32
+fastapi==0.168.3
+starlette==1.10.0
+uvicorn[standard]==0.58.0
+python-multipart==0.0.36
 
 # Pydantic and settings
-pydantic==2.13.4
-pydantic-settings==2.14.2
+pydantic==2.14.4
+pydantic-settings==2.16.4
 
 # Vector database
-lancedb==0.25.3
+lancedb==0.42.1
 
 # Apache Arrow tables are imported directly by app/sync.py. Match LanceDB's
 # supported floor instead of relying on its transitive dependency declaration.
@@ -28,7 +28,7 @@ pandas>=2.0.0
 numpy>=1.24,<3
 
 # Embedding and ML (lightweight ONNX-based)
-fastembed==0.9.1
+fastembed==0.10.0
 pillow==13.0.0
 # Imported directly by the installer and Docker runtime contract. These markers
 # mirror the pinned FastEmbed 0.9.1 backend compatibility ranges for every
@@ -41,13 +41,13 @@ onnxruntime>=1.24.2; python_version >= '3.14'
 mcp==1.30.0
 
 # Structured cancellation shielding used by cancellation-safe worker drains
-anyio==4.14.2
+anyio==4.16.0
 
 # Windows-specific: MCP SDK requires pywin32 for Windows platform APIs
 pywin32==312; sys_platform == 'win32'
 
 # HTTP client
-httpx==0.28.1
+httpx==0.29.0
 
 # Rate limiting
 slowapi==0.1.10
@@ -62,5 +62,5 @@ beautifulsoup4==4.15.0
 rapidfuzz==3.14.5
 
 # Read-Write Lock for QueryEngine
-aiorwlock==1.5.1
+aiorwlock==1.6.0
 
